@@ -100,16 +100,17 @@ h6 {
 
 img {
     display: block;
-    width: 100%;
-    max-width: 400px;
-    height: auto;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    object-fit: contain;
     column-span: none;
-    break-after: auto;
     break-inside: avoid;
-    margin-bottom: 10pt;
+    break-after: auto;
+    margin-bottom: 4pt;
     padding: 0;
-
 }
+
 hr {
     display: block;
     border: none;
