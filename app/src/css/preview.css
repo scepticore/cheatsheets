@@ -4,7 +4,6 @@
 }
 
 * {
-    /*font-size: 8pt;*/
     margin: 0;
     padding: 0;
 }
@@ -124,7 +123,7 @@ hr {
 }
 
 ul, ol {
-    margin-left: 1.25em;
+    margin-left: 1.5em;
 }
 
 p {
@@ -140,7 +139,7 @@ table {
     border-collapse: collapse;
     width: 100% !important;
     max-width: 100% !important;
-    table-layout: fixed;
+    table-layout: auto;
 }
 
 td, th {
