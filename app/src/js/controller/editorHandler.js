@@ -53,8 +53,8 @@ export function loadAce(uuid) {
           iframe.contentWindow.focus();
           editor.focus();
         });
-      }, 1000);
-    }, 1000);
+      }, 5000);
+    }, 500);
   });
 }
 
