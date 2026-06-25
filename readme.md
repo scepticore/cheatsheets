@@ -6,7 +6,7 @@ Optimized for A4 prints.
 
 ## MVP Features
 - Multi-Column-Cheatsheet creator (1-5)
-- Font-Size-Picking between 6Pt and 12Pt
+- Font-Size-Picking between 4Pt and 12Pt
 - Live-Preview in Browser (like Overleaf)
 - PDF-Export
 - Run in Docker-Container
