@@ -165,7 +165,7 @@ router.put("/cheatsheet/:id/markdown/update", authenticateToken, async (req, res
  * @todo move to services
  */
 router.get("/cheatsheet/:id/pdf", async (req, res) => {
-  const {id} = req.params;
+  const { id } = req.params;
   const darculaTheme = `
   .hljs { display: block; overflow-x: auto; padding: 1em; background: #2b2b2b; color: #a9b7c6; border-radius: 4px; }
   .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-link { color: #cc7832; }
@@ -174,30 +174,59 @@ router.get("/cheatsheet/:id/pdf", async (req, res) => {
   .hljs-number, .hljs-symbol, .hljs-bullet { color: #6897bb; }
   .hljs-comment, .hljs-quote { color: #808080; font-style: italic; }
   pre { margin: 0; background: #2b2b2b; }
+  .mermaid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin: 0.5em 0;
+    background: #fff;
+  }
+  .mermaid svg {
+    max-width: 100%;
+    height: auto;
+  }
 `;
+
+  // Mermaid-Blöcke vor markedHighlight herausziehen, damit hljs sie nicht anfasst
+  const mermaidBlocks = [];
+  const rawMarkdown = (await getCheatsheetMarkdown(id))?.body || "";
+  const preparedMarkdown = rawMarkdown.replace(
+    /```mermaid[ \t]*\r?\n([\s\S]*?)```/g,
+    (_, code) => {
+      const token = `MERMAIDPLACEHOLDER${mermaidBlocks.length}ENDTOKEN`;
+      mermaidBlocks.push(code.trim());
+      return token;
+    }
+  );
 
   const marked = new Marked(
     markedHighlight({
       langPrefix: "hljs language-",
       highlight(code, lang) {
-        const language = hljs.getLanguage(lang) ? lang : 'plaintext';
-        return hljs.highlight(code, {language}).value
+        const language = hljs.getLanguage(lang) ? lang : "plaintext";
+        return hljs.highlight(code, { language }).value;
       }
     })
-  )
+  );
 
-  const options = {
-    nonStandard: true,
-    output: 'html'
-  };
-
-  marked.use(markedKatex(options));
+  marked.use(markedKatex({ nonStandard: true, output: "html" }));
 
   try {
-    // @todo add userId for cheatsheetMeta
     const cheatsheetMeta = await getCheatsheetById(id, req, res);
-    const markdownData = await getCheatsheetMarkdown(id);
-    const contentHtml = await marked.parse(markdownData?.body || "");
+    let contentHtml = await marked.parse(preparedMarkdown);
+
+    // Platzhalter wieder in <div class="mermaid"> einsetzen (ggf. <p>...</p> drumherum entfernen)
+    mermaidBlocks.forEach((code, idx) => {
+      const escaped = code
+        .replace(/&/g, "&")
+        .replace(/</g, "<")
+        .replace(/>/g, ">");
+      const div = `<div class="mermaid">${escaped}</div>`;
+      contentHtml = contentHtml.replace(
+        new RegExp(`<p>\\s*MERMAIDPLACEHOLDER${idx}ENDTOKEN\\s*</p>|MERMAIDPLACEHOLDER${idx}ENDTOKEN`),
+        div
+      );
+    });
+
     const paginatedHtml = paginateMarkdown(contentHtml);
 
     const cssPath = path.join(__dirname, "../shared_css/preview.css");
@@ -205,73 +234,80 @@ router.get("/cheatsheet/:id/pdf", async (req, res) => {
 
     const fullHtml = `
     <!DOCTYPE html>
-   <html>
-   <head>
-   <title>${id}</title>
-    <meta name="viewport" content="width=device-width, initial-scale=0.2, maximum-scale=1.0, user-scalable=no" />
-    <style>
-      * {
-      font-size: ${cheatsheetMeta.font_size}pt !important;
-      }
-      .page {
-        column-count: ${cheatsheetMeta.columns};
-      }
-      ${styles}
-      ${darculaTheme}
-      pre {
-        break-inside: avoid;
-        page-break-inside: avoid;
-        white-space: pre-wrap;
-        word-wrap: break-word;
-      }
+    <html>
+    <head>
+      <title>${cheatsheetMeta.title}</title>
+      <meta name="viewport" content="width=device-width, initial-scale=0.2, maximum-scale=1.0, user-scalable=no" />
+      <style>
+        * {
+          font-size: ${cheatsheetMeta.font_size}pt !important;
+        }
+        .page {
+          column-count: ${cheatsheetMeta.columns};
+        }
+        ${styles}
+        ${darculaTheme}
+        pre {
+          break-inside: avoid;
+          page-break-inside: avoid;
+          white-space: pre-wrap;
+          word-wrap: break-word;
+        }
       </style>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
     </head>
     <body>
       ${paginatedHtml}
-<script>
-(function() {
-  const params = new URLSearchParams(window.location.search);
-  const search = params.get("search");
-  if (!search) {
-    window.parent.postMessage({ type: "SCROLL_DONE" }, "*");
-    return;
-  }
+      <script type="module">
+        import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
 
-  const terms = decodeURIComponent(search).toLowerCase().split(" ");
+        async function renderDiagrams() {
+          const nodes = document.querySelectorAll(".mermaid");
+          if (nodes.length > 0) {
+            mermaid.initialize({
+              startOnLoad: false,
+              theme: "neutral",
+              flowchart: { useMaxWidth: true, htmlLabels: true }
+            });
+            await mermaid.run({ nodes });
+          }
+        }
 
-  function findMatch() {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node;
+        const params = new URLSearchParams(window.location.search);
+        const search = params.get("search");
 
-    while (node = walker.nextNode()) {
-      const text = node.textContent.toLowerCase();
-      if (terms.every(t => text.includes(t))) {
-        const el = node.parentElement;
+        function findMatch() {
+          if (!search) return;
+          const terms = decodeURIComponent(search).toLowerCase().split(" ");
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const text = node.textContent.toLowerCase();
+            if (terms.every(t => text.includes(t))) {
+              const el = node.parentElement;
+              el.scrollIntoView({ behavior: "instant", block: "center" });
+              el.style.background = "yellow";
+              return true;
+            }
+          }
+          return false;
+        }
 
-        el.scrollIntoView({
-          behavior: "instant",
-          block: "center"
+        window.addEventListener("load", async () => {
+          try {
+            await renderDiagrams();
+          } catch (err) {
+            console.error("Mermaid render failed:", err);
+          }
+          setTimeout(() => {
+            findMatch();
+            window.parent.postMessage({ type: "SCROLL_DONE" }, "*");
+          }, 100);
         });
-
-        el.style.background = "yellow";
-        return true;
-      }
-    }
-    return false;
-  }
-
-  window.addEventListener("load", () => {
-    setTimeout(() => {
-      findMatch();
-      window.parent.postMessage({ type: "SCROLL_DONE" }, "*");
-    }, 100);
-  });
-})();
-</script>
+      </script>
     </body>
-   </html>
-   `
+    </html>
+    `;
     res.send(fullHtml);
   } catch (e) {
     console.error(e);
